@@ -5,7 +5,9 @@ import {
   exportToSvg,
   getNonDeletedElements,
   getSceneVersion,
+  loadSceneOrLibraryFromBlob,
   MainMenu,
+  MIME_TYPES,
   restore,
   restoreLibraryItems,
   serializeAsJSON,
@@ -16,11 +18,14 @@ import type {
   BinaryFiles,
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
+  ExcalidrawProps,
   LibraryItems,
 } from "@excalidraw/excalidraw/types";
 import { isNative, post } from "./bridge";
+import { limitImageFiles } from "./imageBudget";
 
 type Elements = Parameters<typeof serializeAsJSON>[0];
+type ClipboardData = Parameters<NonNullable<ExcalidrawProps["onPaste"]>>[0];
 
 declare global {
   interface Window {
@@ -85,25 +90,71 @@ export default function App() {
   const loaded = useRef(false);
   const serializeTimer = useRef<number | undefined>(undefined);
   const applyingRemoteLibrary = useRef(false);
+  /** Pictures kept away from Excalidraw by the decode budget; saved back unchanged. */
+  const withheldFiles = useRef<BinaryFiles>({});
 
   const serialize = () => {
     const api = apiRef.current;
     if (!api) return "";
-    return serializeAsJSON(api.getSceneElementsIncludingDeleted(), api.getAppState(), api.getFiles(), "local");
+    const files = { ...withheldFiles.current, ...api.getFiles() };
+    return serializeAsJSON(api.getSceneElementsIncludingDeleted(), api.getAppState(), files, "local");
+  };
+
+  /**
+   * Reads a dropped file once and returns the copy Excalidraw gets instead. If any of the ways
+   * Excalidraw reads a drop (plain JSON, scene embedded in PNG or SVG) finds a scene, the copy is
+   * that scene as JSON with only the pictures inside the decode budget.
+   */
+  const screenDroppedFile = async (file: File): Promise<File | null> => {
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch {
+      return null;
+    }
+    const copy = (type: string) => new File([bytes], file.name, { type, lastModified: file.lastModified });
+    for (const type of [MIME_TYPES.png, MIME_TYPES.svg, MIME_TYPES.json]) {
+      let ret: Awaited<ReturnType<typeof loadSceneOrLibraryFromBlob>>;
+      try {
+        ret = await loadSceneOrLibraryFromBlob(copy(type), null, null);
+      } catch {
+        continue;
+      }
+      if (ret.type !== MIME_TYPES.excalidraw) continue;
+      const { elements, appState, files } = ret.data;
+      const { kept, withheld } = limitImageFiles(elements, files);
+      withheldFiles.current = withheld;
+      return new File([serializeAsJSON(elements, appState, kept, "local")], file.name, {
+        type: MIME_TYPES.excalidraw,
+      });
+    }
+    return copy(file.type);
+  };
+
+  const onPaste = (data: ClipboardData) => {
+    if (data.files) {
+      const { kept, withheld } = limitImageFiles(data.elements, data.files, apiRef.current?.getFiles());
+      data.files = kept;
+      Object.assign(withheldFiles.current, withheld);
+    }
+    return true;
   };
 
   useEffect(() => {
     window.macdraw = {
       load: (sceneJSON, libraryJSON) => {
         let data: ExcalidrawInitialDataState = {};
+        withheldFiles.current = {};
         if (sceneJSON) {
           try {
             const parsed = JSON.parse(sceneJSON);
             const restored = restore(parsed, null, null, { repairBindings: true });
+            const { kept, withheld } = limitImageFiles(restored.elements, restored.files);
+            withheldFiles.current = withheld;
             data = {
               elements: restored.elements,
               appState: { ...restored.appState },
-              files: restored.files,
+              files: kept,
             };
           } catch (e) {
             post({ type: "log", message: `Failed to parse scene: ${String(e)}` });
@@ -197,9 +248,43 @@ export default function App() {
       undo: () => editingText() ? document.execCommand("undo") : sendKey("z", false),
       redo: () => editingText() ? document.execCommand("redo") : sendKey("z", true),
     };
+    // Excalidraw loads a scene dropped on the canvas by itself, so catch every file drop first
+    // and re-dispatch it carrying the screened copy.
+    const forwardedDrops = new WeakSet<Event>();
+    const onDrop = (event: DragEvent) => {
+      const original = event.dataTransfer;
+      const file = original?.files[0];
+      if (forwardedDrops.has(event) || !original || !file) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const strings = original.types.filter((t) => t !== "Files").map((t) => [t, original.getData(t)] as const);
+      const target = event.target instanceof Node ? event.target : null;
+      const { clientX, clientY, screenX, screenY } = event;
+      void screenDroppedFile(file).then((screened) => {
+        if (!screened || !target?.isConnected) return;
+        const dataTransfer = new DataTransfer();
+        for (const [type, value] of strings) dataTransfer.setData(type, value);
+        dataTransfer.items.add(screened);
+        const forwarded = new DragEvent("drop", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clientX,
+          clientY,
+          screenX,
+          screenY,
+          dataTransfer,
+        });
+        forwardedDrops.add(forwarded);
+        target.dispatchEvent(forwarded);
+      });
+    };
+    document.addEventListener("drop", onDrop, true);
+
     post({ type: "ready" });
     // Running in a plain browser (npm run dev): start with an empty scene.
     if (!isNative()) window.macdraw.load(null, null);
+    return () => document.removeEventListener("drop", onDrop, true);
   }, []);
 
   const onChange = (elements: Elements, appState: AppState, files: BinaryFiles) => {
@@ -258,6 +343,7 @@ export default function App() {
         }}
         onChange={onChange}
         onLibraryChange={onLibraryChange}
+        onPaste={onPaste}
         UIOptions={uiOptions}
         autoFocus
         handleKeyboardGlobally
