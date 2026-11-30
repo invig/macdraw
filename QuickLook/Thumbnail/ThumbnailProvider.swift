@@ -11,7 +11,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
 
         Task { @MainActor in
             do {
-                let json = try String(contentsOf: url, encoding: .utf8)
+                let json = try SceneRenderer.readScene(at: url)
                 guard let png = try await SceneRenderer.shared.renderPNG(sceneJSON: json, maxPixels: maxPixels),
                       let source = CGImageSourceCreateWithData(png as CFData, nil),
                       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {

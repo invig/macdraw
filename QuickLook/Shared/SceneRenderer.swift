@@ -13,8 +13,26 @@ final class SceneRenderer: NSObject {
     private var isLoaded = false
     private var waiting: [CheckedContinuation<Void, Error>] = []
 
+    /// Reads the drawing at `url` from one open handle, never more than `DrawingBudget.maximumBytes`
+    /// (plus one byte to detect a longer file). Throws `CocoaError(.fileReadTooLarge)` if it's larger.
+    nonisolated static func readScene(at url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let limit = DrawingBudget.maximumBytes
+        var data = Data()
+        while data.count <= limit, let chunk = try handle.read(upToCount: limit + 1 - data.count), !chunk.isEmpty {
+            data.append(chunk)
+        }
+        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge, userInfo: [NSURLErrorKey: url]) }
+        guard let json = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSURLErrorKey: url])
+        }
+        return json
+    }
+
     /// Returns PNG data whose longest side is `maxPixels`, or nil if the drawing is empty.
     func renderPNG(sceneJSON: String, maxPixels: Int) async throws -> Data? {
+        guard sceneJSON.utf8.count <= DrawingBudget.maximumBytes else { throw CocoaError(.fileReadTooLarge) }
         try await loadPage()
         let result = try await webView!.callAsyncJavaScript(
             "return await window.macdrawRender(scene, maxSize)",
