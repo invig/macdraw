@@ -23,6 +23,9 @@
 /* End PBXAggregateTarget section */
 
 /* Begin PBXBuildFile section */
+		0B5E8C2D7A1F936E4D0C8B15 /* DrawingBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A6C1E9F4B7D03A85E1F6C92 /* DrawingBudget.swift */; };
+		3E9A1D6F0C4B8E27A15D9F03 /* DrawingBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3F0B6A1C9E47D25B0A3E71 /* DrawingBudget.swift */; };
+		6C2B7E0A9D3F15C84E6A0B29 /* DrawingBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3F0B6A1C9E47D25B0A3E71 /* DrawingBudget.swift */; };
 		07DB5DF68E6122021801030E /* EditorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13055452FC76DE0E1BD6D3E /* EditorViewController.swift */; };
 		13DD6A24C66CEEF431052F05 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 614361F17AA9D82000E4E773 /* Updater.swift */; };
 		1C595F84A277E5B0047D2281 /* ThumbnailProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB80D77086CB89DF60E7A44A /* ThumbnailProvider.swift */; };
@@ -102,6 +105,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		2A6C1E9F4B7D03A85E1F6C92 /* DrawingBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingBudget.swift; sourceTree = "<group>"; };
+		8D3F0B6A1C9E47D25B0A3E71 /* DrawingBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingBudget.swift; sourceTree = "<group>"; };
 		3B26FA43E87DD257A7B705AD /* MacDrawThumbnail.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MacDrawThumbnail.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		42CCBF788B1DBA8BFDA7BA66 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		44BCACEE41107B5D488EA140 /* QuickLookUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuickLookUI.framework; path = System/Library/Frameworks/QuickLookUI.framework; sourceTree = SDKROOT; };
@@ -155,6 +160,7 @@
 			children = (
 				F595847D73825DCCC90EFE44 /* AppDelegate.swift */,
 				7D44B290EDF612260C9BA6AA /* BundleSchemeHandler.swift */,
+				2A6C1E9F4B7D03A85E1F6C92 /* DrawingBudget.swift */,
 				F13055452FC76DE0E1BD6D3E /* EditorViewController.swift */,
 				E760B0D4AD882D6B77605565 /* ExcalidrawDocument.swift */,
 				F6FAFCF3A2968231748F05B7 /* ExportPanel.swift */,
@@ -239,6 +245,7 @@
 		F2DD19108080EBAB2F530D99 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				8D3F0B6A1C9E47D25B0A3E71 /* DrawingBudget.swift */,
 				F6DD758E8E75B6152E409FEB /* SceneRenderer.swift */,
 			);
 			path = Shared;
@@ -456,6 +463,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9DD369E000AC4598747495F9 /* BundleSchemeHandler.swift in Sources */,
+				3E9A1D6F0C4B8E27A15D9F03 /* DrawingBudget.swift in Sources */,
 				DB9ACE03B264001DD688D52F /* SceneRenderer.swift in Sources */,
 				1C595F84A277E5B0047D2281 /* ThumbnailProvider.swift in Sources */,
 			);
@@ -466,6 +474,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CBEF9B0503B22CDDEB679BDD /* BundleSchemeHandler.swift in Sources */,
+				6C2B7E0A9D3F15C84E6A0B29 /* DrawingBudget.swift in Sources */,
 				898894B3CD36F7F9CA717155 /* PreviewProvider.swift in Sources */,
 				4F0BA8AE05096C14F9249FDA /* SceneRenderer.swift in Sources */,
 			);
@@ -477,6 +486,7 @@
 			files = (
 				41AE75111B42264E817918C1 /* AppDelegate.swift in Sources */,
 				63C905D24858F7317CCC8D48 /* BundleSchemeHandler.swift in Sources */,
+				0B5E8C2D7A1F936E4D0C8B15 /* DrawingBudget.swift in Sources */,
 				07DB5DF68E6122021801030E /* EditorViewController.swift in Sources */,
 				5E236FE5E1C24EA0F6B90A98 /* ExcalidrawDocument.swift in Sources */,
 				A04EBD815DEE3D183EDB7655 /* ExportPanel.swift in Sources */,

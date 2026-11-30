@@ -28,7 +28,21 @@ final class ExcalidrawDocument: NSDocument {
 
     // MARK: Reading & writing
 
+    /// Reads through one open handle and stops one byte past `DrawingBudget.maximumBytes`, instead
+    /// of AppKit's default of loading the whole file, so an oversize drawing is refused unread.
+    override func read(from url: URL, ofType typeName: String) throws {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let limit = DrawingBudget.maximumBytes
+        var data = Data()
+        while data.count <= limit, let chunk = try handle.read(upToCount: limit + 1 - data.count), !chunk.isEmpty {
+            data.append(chunk)
+        }
+        try read(from: data, ofType: typeName)
+    }
+
     override func read(from data: Data, ofType typeName: String) throws {
+        guard data.count <= DrawingBudget.maximumBytes else { throw CocoaError(.fileReadTooLarge) }
         guard let json = String(data: data, encoding: .utf8),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
             throw CocoaError(.fileReadCorruptFile)
