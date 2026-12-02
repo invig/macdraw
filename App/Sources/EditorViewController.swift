@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 /// Hosts the Excalidraw web editor for one document and bridges it to AppKit.
@@ -7,6 +8,8 @@ final class EditorViewController: NSViewController {
     private var webView: EditorWebView!
     /// True once the page has received the document contents.
     private(set) var isReady = false
+    /// Bumped on every main-frame commit, so an open dialog can tell the page it served is gone.
+    private var mainFrameNavigationCount = 0
     /// Libraries to import once the page is ready (a link can arrive before the editor loads).
     private var pendingLibraryImports: [(json: String, name: String)] = []
 
@@ -264,14 +267,34 @@ extension EditorViewController: WKNavigationDelegate, WKUIDelegate, WKDownloadDe
         return ext.isEmpty ? docName : "\(docName).\(ext)"
     }
 
-    /// <input type="file"> (Insert image).
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        mainFrameNavigationCount += 1
+    }
+
+    /// <input type="file"> (Insert image). Drawings can embed HTML that Excalidraw renders in
+    /// script-enabled child frames, so only the bundled editor page in the main frame gets a dialog,
+    /// and only for images; every other frame gets no files.
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        // Each frame property is read once: a later read could describe a different document.
+        let isMainFrame = frame.isMainFrame
+        let frameURL = frame.request.url
+        guard webView === self.webView, isMainFrame, let frameURL, BundleSchemeHandler.isStartPage(frameURL) else {
+            return completionHandler(nil)
+        }
+        let navigationAtRequest = mainFrameNavigationCount
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        let finish: (NSApplication.ModalResponse) -> Void = { completionHandler($0 == .OK ? panel.urls : nil) }
+        panel.allowedContentTypes = [.image]
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            // The main frame may have navigated away while the dialog was open.
+            guard response == .OK, let self, self.mainFrameNavigationCount == navigationAtRequest else {
+                return completionHandler(nil)
+            }
+            completionHandler(panel.urls)
+        }
         if let window = view.window { panel.beginSheetModal(for: window, completionHandler: finish) }
         else { finish(panel.runModal()) }
     }

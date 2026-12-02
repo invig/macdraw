@@ -7,6 +7,11 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "macdraw"
     static let startURL = URL(string: "macdraw://app/index.html")!
 
+    /// True for the bundled editor page itself (any fragment or query), not other macdraw:// paths.
+    static func isStartPage(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == scheme && url.host?.lowercased() == startURL.host && url.path == startURL.path
+    }
+
     private let root: URL = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true).standardizedFileURL
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
