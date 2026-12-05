@@ -9,6 +9,9 @@ final class EditorViewController: NSViewController {
     private(set) var isReady = false
     /// Libraries to import once the page is ready (a link can arrive before the editor loads).
     private var pendingLibraryImports: [(json: String, name: String)] = []
+    /// Downloads the MacDraw page itself started, recorded when WebKit hands each one over.
+    /// Only these get a Save panel; a frame embedded in a drawing never chooses a file.
+    private var pageDownloads: [WKDownload] = []
 
     static let libraryDidChange = Notification.Name("MacDrawLibraryDidChange")
 
@@ -213,7 +216,9 @@ extension EditorViewController: WKScriptMessageHandler {
 extension EditorViewController: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if action.shouldPerformDownload { return decisionHandler(.download) }
+        if action.shouldPerformDownload {
+            return decisionHandler(Self.isMacDrawPage(action.sourceFrame) ? .download : .cancel)
+        }
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         switch url.scheme {
         case BundleSchemeHandler.scheme, "blob", "data", "about":
@@ -227,27 +232,52 @@ extension EditorViewController: WKNavigationDelegate, WKUIDelegate, WKDownloadDe
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        decisionHandler(response.canShowMIMEType ? .allow : .download)
+        if response.canShowMIMEType { return decisionHandler(.allow) }
+        decisionHandler(response.isForMainFrame ? .download : .cancel)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        download.delegate = self
+        accept(download, fromPage: Self.isMacDrawPage(navigationAction.sourceFrame))
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        accept(download, fromPage: navigationResponse.isForMainFrame)
+    }
+
+    /// Decided once, from the navigation that created this download; later reads of the
+    /// navigation's frame don't count.
+    private func accept(_ download: WKDownload, fromPage: Bool) {
         download.delegate = self
+        if fromPage { pageDownloads.append(download) }
+    }
+
+    /// The editor itself: the top frame, showing MacDraw's bundled page.
+    private static func isMacDrawPage(_ frame: WKFrameInfo) -> Bool {
+        guard frame.isMainFrame, var url = frame.request.url else { return false }
+        if url.scheme == "blob", let inner = URL(string: String(url.absoluteString.dropFirst("blob:".count))) {
+            url = inner
+        }
+        return url.scheme == BundleSchemeHandler.scheme
     }
 
     /// Excalidraw's "Export image" saves via a browser download; route it through a native Save panel.
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        guard let index = pageDownloads.firstIndex(where: { $0 === download }) else { return completionHandler(nil) }
+        pageDownloads.remove(at: index)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = exportFilename(suggested: suggestedFilename)
         panel.directoryURL = document?.fileURL?.deletingLastPathComponent()
         panel.canCreateDirectories = true
-        let finish: (NSApplication.ModalResponse) -> Void = { result in
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] result in
             guard result == .OK, let url = panel.url else { return completionHandler(nil) }
-            try? FileManager.default.removeItem(at: url)  // user already confirmed replace
+            // WebKit won't write over an existing file, and removing it first would lose it if the
+            // download then fails.
+            if FileManager.default.fileExists(atPath: url.path) {
+                completionHandler(nil)
+                self?.explainExistingFile(url)
+                return
+            }
             completionHandler(url)
         }
         if let window = view.window { panel.beginSheetModal(for: window, completionHandler: finish) }
@@ -255,7 +285,15 @@ extension EditorViewController: WKNavigationDelegate, WKUIDelegate, WKDownloadDe
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        pageDownloads.removeAll { $0 === download }
         presentError(error)
+    }
+
+    private func explainExistingFile(_ url: URL) {
+        let alert = NSAlert()
+        alert.messageText = "“\(url.lastPathComponent)” already exists"
+        alert.informativeText = "Choose another name, or use File > Export as PNG or SVG to replace it."
+        if let window = view.window { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
     private func exportFilename(suggested: String) -> String {
