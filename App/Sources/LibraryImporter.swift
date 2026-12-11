@@ -15,7 +15,7 @@ enum LibraryImporter {
         params.percentEncodedQuery = fragment
         guard let source = params.queryItems?.first(where: { $0.name == "addLibrary" })?.value else { return }
 
-        guard let libraryURL = URL(string: source), isAllowed(libraryURL) else {
+        guard let requested = URL(string: source), let libraryURL = allowedURL(requested) else {
             return showError("This library link isn't from the Excalidraw library site, so it wasn't opened.\n\n\(source)")
         }
 
@@ -24,21 +24,75 @@ enum LibraryImporter {
                 let json = try await fetchLibrary(libraryURL)
                 let name = libraryURL.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "-", with: " ")
                 targetEditor()?.importLibrary(json, name: name)
+            } catch is DisallowedRedirect {
+                showError("This library link leads away from the Excalidraw library site, so it wasn't added.\n\n\(source)")
             } catch {
                 showError("Couldn't download the library.\n\n\(error.localizedDescription)")
             }
         }
     }
 
-    /// Same sources Excalidraw itself accepts by default.
-    private static func isAllowed(_ url: URL) -> Bool {
-        guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
-        if host == "excalidraw.com" || host.hasSuffix(".excalidraw.com") { return true }
-        return host == "raw.githubusercontent.com" && url.path.hasPrefix("/excalidraw/excalidraw-libraries/")
+    /// Same sources Excalidraw itself accepts by default: excalidraw.com, or files on the
+    /// published branch of the libraries repository. Returns the URL to fetch, with dot segments
+    /// resolved, so the request is for exactly the path that was checked; nil if not allowed.
+    static func allowedURL(_ url: URL) -> URL? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443,
+              let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
+        var segments: [String] = []
+        for segment in parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false) {
+            guard let decoded = segment.removingPercentEncoding,
+                  !decoded.contains("/"), !decoded.contains("\\") else { return nil }
+            switch decoded {
+            case "", ".": continue
+            case "..": if !segments.isEmpty { segments.removeLast() }
+            default: segments.append(String(segment))
+            }
+        }
+        let fromExcalidraw = host == "excalidraw.com" || host.hasSuffix(".excalidraw.com")
+        let fromLibraries = host == "raw.githubusercontent.com" && segments.count > 3
+            && segments[0] == "excalidraw" && segments[1] == "excalidraw-libraries" && segments[2] == "main"
+        guard fromExcalidraw || fromLibraries else { return nil }
+
+        var resolved = URLComponents()
+        resolved.scheme = "https"
+        resolved.host = host
+        resolved.percentEncodedPath = "/" + segments.joined(separator: "/")
+        if fromExcalidraw { resolved.percentEncodedQuery = parts.percentEncodedQuery }
+        return resolved.url
+    }
+
+    private struct DisallowedRedirect: Error {}
+
+    /// Only follows a redirect to a URL that passes the same check, already in resolved form.
+    private final class RedirectCheck: NSObject, URLSessionTaskDelegate {
+        private let lock = NSLock()
+        private var _refused = false
+        var refused: Bool { lock.lock(); defer { lock.unlock() }; return _refused }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            guard let target = request.url, allowedURL(target)?.absoluteString == target.absoluteString else {
+                lock.lock(); _refused = true; lock.unlock()
+                return completionHandler(nil)
+            }
+            completionHandler(request)
+        }
     }
 
     private static func fetchLibrary(_ url: URL) async throws -> String {
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let redirects = RedirectCheck()
+        let session = URLSession(configuration: .ephemeral, delegate: redirects, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(from: url)
+        } catch where redirects.refused {
+            throw DisallowedRedirect()
+        }
+        guard !redirects.refused, let final = response.url,
+              allowedURL(final)?.absoluteString == final.absoluteString else { throw DisallowedRedirect() }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "The server returned an error."])
         }
